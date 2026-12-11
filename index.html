@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Ordens de Produção · Demo</title>
+<style>
+:root{--bg:#0f1419;--panel:#171e26;--line:#26313d;--fg:#e6edf3;--muted:#8b98a5;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0}header small{color:var(--muted)}
+main{padding:20px;display:grid;gap:18px;max-width:1350px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{font-size:14px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+button,select,input{font:inherit;color:var(--fg);background:#0b1016;border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{background:var(--accent);border-color:var(--accent);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.row label{display:grid;gap:4px;font-size:12px;color:var(--muted);text-transform:uppercase}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:12px;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr;gap:18px}
+@media(max-width:950px){.grid{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:12px;color:var(--muted);text-transform:uppercase;cursor:pointer;user-select:none}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;background:#0b1016;border-radius:3px;overflow:hidden;width:110px;display:inline-block;vertical-align:middle;margin-right:6px}
+.bar i{display:block;height:100%}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
+.b-A{background:#1e3a8a;color:#bfdbfe}.b-P{background:#422006;color:#fcd34d}.b-E{background:#14532d;color:#86efac}.b-X{background:#450a0a;color:#fca5a5}
+.muted{color:var(--muted)}
+canvas{width:100%;height:auto;max-height:320px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Painel de Ordens de Produção</h1><small>Acompanhamento de OPs por conjunto, período e status · dados fictícios</small></div>
+  <button class="ghost" id="btnCsv">Exportar CSV</button>
+</header>
+<main>
+  <section class="card">
+    <div class="row">
+      <label>Conjunto (código pai)<select id="fPai"><option value="">Todos</option></select></label>
+      <label>De<input type="date" id="fIni"></label>
+      <label>Até<input type="date" id="fFim"></label>
+      <label>Status<select id="fSt"><option value="">Todos</option><option value="A">Aberta</option><option value="P">Parcial</option><option value="E">Encerrada</option><option value="X">Atrasada</option></select></label>
+      <label>Busca<input id="fQ" placeholder="Nº OP ou produto"></label>
+      <button class="ghost" id="btnLimpa">Limpar</button>
+    </div>
+  </section>
+  <section class="kpis">
+    <div class="kpi"><span>OPs no período</span><b id="kQt">0</b></div>
+    <div class="kpi"><span>Qtd. planejada</span><b id="kPl">0</b></div>
+    <div class="kpi"><span>Qtd. produzida</span><b id="kPr">0</b></div>
+    <div class="kpi"><span>Atendimento</span><b id="kAt">0%</b></div>
+    <div class="kpi"><span>OPs atrasadas</span><b id="kAtr" style="color:var(--bad)">0</b></div>
+  </section>
+  <div class="grid">
+    <section class="card"><h2>Ordens de produção</h2>
+      <div style="overflow:auto;max-height:520px"><table><thead><tr><th data-s="op">OP</th><th data-s="pai">Conjunto</th><th data-s="prod">Produto</th><th data-s="emi">Emissão</th><th data-s="prev">Previsão</th><th data-s="qp">Planejado</th><th data-s="qr">Produzido</th><th>Atendimento</th><th data-s="st">Status</th></tr></thead><tbody id="tb"></tbody></table></div>
+    </section>
+    <section class="card"><h2>Produção diária (planejado x produzido)</h2><canvas id="cv" width="1200" height="300"></canvas>
+      <p class="muted" style="font-size:12px">Barras cinza: planejado por data de previsão. Barras azuis: produzido.</p></section>
+  </div>
+</main>
+<script>
+function $(id){return document.getElementById(id)}
+var PAIS=[{c:'CJ-1001',d:'Painel de instrumentos'},{c:'CJ-1002',d:'Conjunto porta dianteira'},{c:'CJ-1003',d:'Banco traseiro'},{c:'CJ-1004',d:'Módulo de para-choque'},{c:'CJ-1005',d:'Chicote principal'}];
+var PRODS={'CJ-1001':['Painel LX','Painel EX','Painel Limited'],'CJ-1002':['Porta LE pintada','Porta LD pintada'],'CJ-1003':['Banco couro','Banco tecido'],'CJ-1004':['Para-choque dianteiro','Para-choque traseiro'],'CJ-1005':['Chicote motor 1.5','Chicote motor 2.0']};
+function seed(n){return function(){n=(n*16807)%2147483647;return(n-1)/2147483646}}
+var r=seed(42),hoje=new Date();hoje.setHours(0,0,0,0);
+function addD(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
+function iso(d){return d.toISOString().slice(0,10)}
+function br(s){return s.split('-').reverse().join('/')}
+var OPS=[];
+for(var i=0;i<70;i++){var p=PAIS[Math.floor(r()*PAIS.length)];var pr=PRODS[p.c][Math.floor(r()*PRODS[p.c].length)];
+  var emi=addD(hoje,-Math.floor(r()*30));var prev=addD(emi,2+Math.floor(r()*10));var qp=(5+Math.floor(r()*40))*10;
+  var f=r();if(iso(prev)<iso(hoje))f=f*.55;var qr=f<.35?qp:f<.7?Math.floor(qp*r()):0;
+  OPS.push({op:String(450000+i*7).padStart(6,'0')+'01001',pai:p.c,paiD:p.d,prod:pr,emi:iso(emi),prev:iso(prev),qp:qp,qr:qr})}
+OPS.forEach(function(o){o.st=o.qr>=o.qp?'E':(o.prev<iso(hoje)?'X':(o.qr>0?'P':'A'))});
+var NST={A:'Aberta',P:'Parcial',E:'Encerrada',X:'Atrasada'};
+PAIS.forEach(function(p){$('fPai').insertAdjacentHTML('beforeend','<option value="'+p.c+'">'+p.c+' · '+p.d+'</option>')});
+$('fIni').value=iso(addD(hoje,-30));$('fFim').value=iso(addD(hoje,10));
+var sortK='prev',sortD=1;
+function lista(){var pai=$('fPai').value,ini=$('fIni').value,fim=$('fFim').value,s=$('fSt').value,q=$('fQ').value.trim().toLowerCase();
+  return OPS.filter(function(o){return(!pai||o.pai===pai)&&(!ini||o.prev>=ini)&&(!fim||o.prev<=fim)&&(!s||o.st===s)&&(!q||(o.op+' '+o.prod).toLowerCase().indexOf(q)>=0)})
+    .sort(function(a,b){var x=a[sortK],y=b[sortK];return(x>y?1:x<y?-1:0)*sortD})}
+function fmt(n){return n.toLocaleString('pt-BR')}
+function render(){var l=lista();
+  var qp=l.reduce(function(a,o){return a+o.qp},0),qr=l.reduce(function(a,o){return a+Math.min(o.qr,o.qp)},0);
+  $('kQt').textContent=l.length;$('kPl').textContent=fmt(qp);$('kPr').textContent=fmt(qr);
+  $('kAt').textContent=qp?Math.round(qr/qp*100)+'%':'0%';$('kAtr').textContent=l.filter(function(o){return o.st==='X'}).length;
+  $('tb').innerHTML=l.map(function(o){var pc=Math.min(100,Math.round(o.qr/o.qp*100));var c=pc>=100?'var(--ok)':pc>=50?'var(--accent)':pc>0?'var(--warn)':'var(--line)';
+    return '<tr><td>'+o.op+'</td><td title="'+o.paiD+'">'+o.pai+'</td><td>'+o.prod+'</td><td>'+br(o.emi)+'</td><td>'+br(o.prev)+'</td><td class="n">'+fmt(o.qp)+'</td><td class="n">'+fmt(o.qr)+'</td><td><span class="bar"><i style="width:'+pc+'%;background:'+c+'"></i></span>'+pc+'%</td><td><span class="badge b-'+o.st+'">'+NST[o.st]+'</span></td></tr>'}).join('')||'<tr><td colspan="9" class="muted">Nenhuma OP para os filtros.</td></tr>';
+  grafico(l)}
+function grafico(l){var cv=$('cv'),g=cv.getContext('2d'),W=cv.width,H=cv.height;g.clearRect(0,0,W,H);
+  var dias={};l.forEach(function(o){var d=dias[o.prev]||(dias[o.prev]={p:0,r:0});d.p+=o.qp;d.r+=Math.min(o.qr,o.qp)});
+  var ks=Object.keys(dias).sort().slice(-14);if(!ks.length){g.fillStyle='#8b98a5';g.font='14px system-ui';g.fillText('Sem dados',W/2-30,H/2);return}
+  var mx=Math.max.apply(null,ks.map(function(k){return dias[k].p}))||1,pl=40,pb=40,bw=(W-pl-10)/ks.length;
+  g.strokeStyle='#26313d';g.fillStyle='#8b98a5';g.font='11px system-ui';
+  for(var t=0;t<=4;t++){var y=H-pb-(H-pb-10)*t/4;g.beginPath();g.moveTo(pl,y);g.lineTo(W,y);g.stroke();g.fillText(Math.round(mx*t/4),2,y+4)}
+  ks.forEach(function(k,i){var x=pl+i*bw+bw*.15,w=bw*.35,d=dias[k],hp=(H-pb-10)*d.p/mx,hr=(H-pb-10)*d.r/mx;
+    g.fillStyle='#3a4654';g.fillRect(x,H-pb-hp,w,hp);g.fillStyle='#3b82f6';g.fillRect(x+w+2,H-pb-hr,w,hr);
+    g.fillStyle='#8b98a5';g.fillText(br(k).slice(0,5),x,H-pb+16)})}
+['fPai','fIni','fFim','fSt'].forEach(function(id){$(id).onchange=render});$('fQ').oninput=render;
+$('btnLimpa').onclick=function(){$('fPai').value='';$('fSt').value='';$('fQ').value='';render()};
+document.querySelector('thead').onclick=function(e){var k=e.target.dataset.s;if(!k)return;if(sortK===k)sortD=-sortD;else{sortK=k;sortD=1}render()};
+$('btnCsv').onclick=function(){var l=lista();var rows=[['OP','Conjunto','Produto','Emissão','Previsão','Planejado','Produzido','Status']].concat(l.map(function(o){return[o.op,o.pai,o.prod,br(o.emi),br(o.prev),o.qp,o.qr,NST[o.st]]}));
+  var csv=rows.map(function(r){return r.join(';')}).join(String.fromCharCode(13,10));var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([String.fromCharCode(65279)+csv],{type:'text/csv'}));a.download='ordens_producao.csv';a.click()};
+render();
+</script>
+</body>
+</html>
